@@ -394,7 +394,7 @@ const TENANTS={
  prod:{url:'https://wgpgnyapmyvysowdcyvh.supabase.co',key:'sb_publishable_Y3nNuaODdZVHjqlHvlyiVQ_J5lr3XbC'}};
 // installing from a dev page makes a separate "Swapecito Dev" app that opens dev, not prod
 addEventListener('DOMContentLoaded',()=>{if(ENV=='dev'){const l=document.querySelector('link[rel=manifest]');if(l)l.href='manifest-dev.webmanifest'}});
-const ENV=(()=>{let q=null,h='';try{q=new URLSearchParams(location.search).get('env');h=location.hostname}catch(e){}if(q=='local'||TENANTS[q])return q;return!h||h=='localhost'||h=='127.0.0.1'||/(^|[.-])(dev|staging)([.-]|$)/.test(h)?'dev':'prod'})();
+const ENV=(()=>{let q=null,h='';if(window.SWAPECITO_ENV&&TENANTS[window.SWAPECITO_ENV])return window.SWAPECITO_ENV;try{q=new URLSearchParams(location.search).get('env');h=location.hostname}catch(e){}if(q=='local'||TENANTS[q])return q;return!h||h=='localhost'||h=='127.0.0.1'||/(^|[.-])(dev|staging)([.-]|$)/.test(h)?'dev':'prod'})();
 const LIVE=ENV!='local',DEMO=ENV!='prod';
 const DB=LIVE&&window.supabase?window.supabase.createClient(TENANTS[ENV].url,TENANTS[ENV].key):null;
 // demo accounts seeded into the dev tenant by supabase/seed (password demo1234)
@@ -1585,7 +1585,8 @@ const BADCH="Names can't include angle brackets, quotes or ampersands.";
 // the same test as the database's rooms.name check (1 to 80 characters, none of < > " &), so a new or renamed room is never refused later
 const RNLONG=()=>tx('Room names can have up to 80 characters.','Los nombres de sala pueden tener hasta 80 caracteres.','Os nomes de sala podem ter até 80 caracteres.'),
  roomNameErr=n=>!n?'Give your room a name.':/[<>"&]/.test(n)?BADCH:[...n].length>80?RNLONG():'';
-const here=()=>location.origin+location.pathname+location.search;
+// inside the iOS app the page lives at capacitor://localhost, which a link in an email can't open: send those links to the website
+const here=()=>window.SWAPECITO_ENV?'https://fq-organization.github.io/ShiftSwaap/'+(ENV=='dev'?'?env=dev':''):location.origin+location.pathname+location.search;
 let IS_ADMIN=false,DEVD=null,EVQ=[],evT=null,ME_YEAR=null,chan=null,sessUid=null,pendingJoin=null,Q=[],busy=false,qT=null,rlT=null;
 const errText=e=>{const m=(e&&(e.message||e.error_description))||String(e);return/Failed to fetch|NetworkError|Load failed|network/i.test(m)?tx("Can't reach the server. Check your connection and try again.",'No se puede conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.','Não é possível ligar ao servidor. Verifica a ligação e tenta de novo.'):/JWT|refresh token/i.test(m)?'Your session expired. Sign in again.':/rooms_name_check|^Room names can have/.test(m)?tx('Room names can have up to 80 characters, without angle brackets, quotes or ampersands.','Los nombres de sala pueden tener hasta 80 caracteres, sin los signos menor y mayor, comillas ni el signo &.','Os nomes de sala podem ter até 80 caracteres, sem os sinais menor e maior, aspas nem o sinal &.')
  :/violates check constraint/.test(m)?tx("Some of that text is too long or has characters that aren't allowed.",'Parte de ese texto es demasiado largo o tiene caracteres no permitidos.','Parte desse texto é demasiado longo ou tem caracteres não permitidos.'):m};

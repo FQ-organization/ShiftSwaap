@@ -1,0 +1,115 @@
+name: iOS · TestFlight
+
+# Builds the iOS app (index.html packaged with Capacitor) on a Mac runner and uploads it to TestFlight.
+# Run it by hand: Actions → "iOS · TestFlight" → Run workflow, and pick the database (dev or prod).
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID      the 10-character Team ID (developer.apple.com → Membership)
+#   ASC_KEY_ID         App Store Connect API key ID (Users and Access → Integrations → App Store Connect API)
+#   ASC_ISSUER_ID      the Issuer ID shown on that same page
+#   ASC_PRIVATE_KEY    the whole text of the downloaded AuthKey_XXXX.p8 file
+# Signing is automatic: Xcode creates the certificate and profile with the API key, so nothing else is stored here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Database the app talks to
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  # the same browser test that guards GitHub Pages
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Smoke test
+        run: node tests/smoke.mjs
+
+  build:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the secrets are set
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          miss=""
+          [ -n "$TEAM" ] || miss="$miss APPLE_TEAM_ID"
+          [ -n "$KID" ] || miss="$miss ASC_KEY_ID"
+          [ -n "$ISS" ] || miss="$miss ASC_ISSUER_ID"
+          [ -n "$KEY" ] || miss="$miss ASC_PRIVATE_KEY"
+          if [ -n "$miss" ]; then echo "::error::Missing repository secrets:$miss"; exit 1; fi
+      - name: Install and copy the web app into the iOS project
+        env:
+          APP_ENV: ${{ inputs.env }}
+        run: |
+          npm ci
+          npm run ios:sync
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Write the API key
+        env:
+          KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/keys/asc.p8"
+      - name: Archive
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          # build number = run number, so every upload is newer than the last one
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" \
+            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive
+      - name: Upload to TestFlight
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
+          echo "### Uploaded build ${{ github.run_number }} (${{ inputs.env }}) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"
+          echo "It shows in TestFlight after Apple finishes processing it (usually 5 to 30 minutes)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove the API key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

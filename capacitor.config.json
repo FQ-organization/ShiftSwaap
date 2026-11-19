@@ -1,0 +1,9 @@
+{
+  "appId": "com.swapecito.app",
+  "appName": "Swapecito",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0e161d"
+  }
+}

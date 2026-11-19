@@ -1,0 +1,17 @@
+{
+  "name": "swapecito",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Swapecito iOS app: the web app in index.html, packaged with Capacitor",
+  "scripts": {
+    "build:www": "sh scripts/build-www.sh",
+    "ios:sync": "sh scripts/build-www.sh && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.2"
+  }
+}

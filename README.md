@@ -232,3 +232,22 @@ Nothing is published unless `tests/smoke.mjs` passes first: the page's script mu
 Prod is then `https://swapecito.com` and dev is `https://swapecito.com/?env=dev`.
 
 One-time setup: make the repo public (**Settings → General → Danger Zone**), then under **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
+
+## iOS app (TestFlight)
+
+The iPhone app is the same `index.html`, packaged with [Capacitor](https://capacitorjs.com) (`ios/`, `capacitor.config.json`).
+`scripts/build-www.sh` copies the app into `www/` and tells it which database to use (`APP_ENV=dev` or `prod`);
+inside the app, email links (confirm account, reset password) open the website.
+
+Ship a build: GitHub → Actions → **iOS · TestFlight** → Run workflow → pick `dev` or `prod`. It runs the smoke test,
+builds on a Mac runner with automatic signing and uploads to App Store Connect; the build number is the run number.
+
+One-time setup (needs a paid Apple Developer account):
+1. developer.apple.com → Identifiers → register the App ID `com.swapecito.app`.
+2. App Store Connect → Apps → **+** New App: iOS, name Swapecito, bundle ID `com.swapecito.app`, SKU `swapecito`.
+3. App Store Connect → Users and Access → Integrations → App Store Connect API → generate a key with the **Admin** role;
+   download the `.p8` (only once) and note the Key ID and Issuer ID.
+4. GitHub → Settings → Secrets and variables → Actions → add `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+   `ASC_PRIVATE_KEY` (the whole text of the `.p8`).
+
+On a Mac: `npm ci && APP_ENV=dev npm run ios:sync && npx cap open ios`, then run it from Xcode.

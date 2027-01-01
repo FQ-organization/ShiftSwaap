@@ -242,8 +242,18 @@ inside the app, email links (confirm account, reset password) open the website.
 Ship a build: GitHub → Actions → **iOS · TestFlight** → Run workflow → pick `dev` or `prod`. It runs the smoke test,
 builds on a Mac runner with automatic signing and uploads to App Store Connect; the build number is the run number.
 
+**Widget "My week"** (`ios/App/SwapecitoWidget/`, WidgetKit, iOS 17+): your shifts Monday to Sunday, in every room, with today marked and
+shifts you asked to swap or sell in orange. Sizes: small (next shift and the week as dots), medium (the week as seven days),
+large (the week as a list), and on the Lock Screen (next shift). Texts follow the app's language (EN/ES/PT).
+The widget has no sign-in of its own: after every screen update the page hands it your shifts from a week ago to two weeks
+ahead (`wkSend` in `index.html`, only inside the app), through the app's `WidgetBridge` plugin (`ios/App/App/WidgetBridge.swift`),
+which stores them in the App Group `group.com.swapecito.app`. So it shows what the app last saw: open the app to refresh it.
+The **iOS · build check** workflow compiles the app and the widget (simulator, unsigned) on every push that touches the iOS project.
+
 One-time setup (needs a paid Apple Developer account):
-1. developer.apple.com → Identifiers → register the App ID `com.swapecito.app`.
+1. developer.apple.com → Identifiers → register the App IDs `com.swapecito.app` and `com.swapecito.app.widget`, and the
+   App Group `group.com.swapecito.app`; turn on **App Groups** for both App IDs and pick that group. (Automatic signing in the
+   workflow can usually create these itself; registering them by hand avoids a failed first upload.)
 2. App Store Connect → Apps → **+** New App: iOS, name Swapecito, bundle ID `com.swapecito.app`, SKU `swapecito`.
 3. App Store Connect → Users and Access → Integrations → App Store Connect API → generate a key with the **Admin** role;
    download the `.p8` (only once) and note the Key ID and Issuer ID.

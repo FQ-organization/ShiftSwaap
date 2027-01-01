@@ -1,0 +1,40 @@
+name: iOS · build check
+
+# Compiles the iOS app and its widget for the simulator, without signing, whenever the iOS project changes.
+# Shipping to TestFlight is the separate "iOS · TestFlight" workflow.
+
+on:
+  push:
+    paths: [ios/**, index.html, package.json, package-lock.json, capacitor.config.json, scripts/build-www.sh, .github/workflows/ios-build.yml]
+  pull_request:
+    paths: [ios/**, index.html, package.json, package-lock.json, capacitor.config.json, scripts/build-www.sh, .github/workflows/ios-build.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Copy the web app into the iOS project
+        env:
+          APP_ENV: dev
+        run: |
+          npm ci
+          npm run ios:sync
+      - name: Build the app and the widget (simulator, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 80
+          test -d "$(find "$RUNNER_TEMP/dd" -name 'SwapecitoWidget.appex' -path '*App.app/PlugIns/*' | head -1)"
+          echo "App and widget built; the widget is embedded in App.app/PlugIns." >> "$GITHUB_STEP_SUMMARY"

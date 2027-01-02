@@ -240,6 +240,15 @@ editable = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADAT
 ver = next((v for v in vers if (v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState")) in editable
             or v["attributes"].get("appStoreState") in editable), None)
 if not ver:
+    for v in vers:
+        a = v["attributes"]
+        print(f"  version {a['versionString']}: {a.get('appVersionState') or a.get('appStoreState')}")
+    for sb in get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"})["data"]:
+        print(f"  review submission {sb['id'][:8]}: {sb['attributes'].get('state')} "
+              f"(submitted {sb['attributes'].get('submittedDate')})")
+    if vers:
+        print("\nNo version can be edited now (it is in review or live): nothing changed.")
+        sys.exit(0)
     ver = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions",
                "attributes": {"platform": "IOS", "versionString": META["version"]},
                "relationships": {"app": rel("apps", APP)}}})["data"]

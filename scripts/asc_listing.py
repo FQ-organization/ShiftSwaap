@@ -144,6 +144,8 @@ def age_rating():
     for k, v in cur.items():
         if "Override" in k or k.startswith(("grac", "korea")):
             continue  # country-specific ratings set by hand, if ever
+        if v is not None:
+            continue  # already answered (here or in App Store Connect): leave it
         if k in yes:
             attrs[k] = True
         elif isinstance(v, bool) or k in ("unrestrictedWebAccess", "gambling", "lootBox", "advertising", "ageAssurance",
@@ -154,6 +156,9 @@ def age_rating():
                      "developerAgeRatingInfoUrl"):
                 continue
             attrs[k] = "NONE"
+    if not attrs:
+        print("  all questions already answered (left as they are)")
+        return
     for _ in range(3):  # a question we guessed as text but Apple wants as yes/no: retry it as "no"
         try:
             call("PATCH", f"/v1/ageRatingDeclarations/{decl['id']}",

@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Fills in Swapecito's App Store listing through the App Store Connect API, from appstore/metadata.json.
+
+Run by .github/workflows/appstore.yml with the same API key the TestFlight workflow uses (ASC_KEY_ID, ASC_ISSUER_ID,
+ASC_PRIVATE_KEY). Safe to run again: it updates what exists and only creates what's missing. It sets the app's
+categories, content rights, age rating, free price and availability, the name, subtitle and privacy URL per language,
+version 1.0's texts, URLs, copyright and screenshots, the review contact and notes, and the build.
+With SUBMIT=true it also submits version 1.0 for review.
+
+Apple's API can't fill in App Privacy (the data questionnaire), and this script doesn't send the demo account's
+password or a contact phone: those are entered once in App Store Connect.
+"""
+import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
+
+import jwt  # PyJWT
+
+API = "https://api.appstoreconnect.apple.com"
+ROOT = Path(__file__).resolve().parent.parent
+META = json.loads((ROOT / "appstore/metadata.json").read_text())
+SUBMIT = os.environ.get("SUBMIT", "false").lower() == "true"
+WANT_BUILD = os.environ.get("BUILD", "").strip()
+
+_tok = {"t": None, "exp": 0}
+
+
+def token():
+    if time.time() > _tok["exp"] - 60:
+        exp = int(time.time()) + 15 * 60
+        _tok["t"] = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "exp": exp, "aud": "appstoreconnect-v1"},
+                               os.environ["ASC_PRIVATE_KEY"], algorithm="ES256",
+                               headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+        _tok["exp"] = exp
+    return _tok["t"]
+
+
+class ApiError(Exception):
+    pass
+
+
+def call(method, path, body=None, params=None, ok=(200, 201, 204)):
+    url = path if path.startswith("http") else API + path
+    if params:
+        url += "?" + urllib.parse.urlencode(params)
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method,
+                                 headers={"Authorization": "Bearer " + token(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode(errors="replace")
+        if e.code in ok:
+            return json.loads(raw) if raw else {}
+        try:
+            errs = [f"{x.get('code')}: {x.get('title')} — {x.get('detail')}" for x in json.loads(raw).get("errors", [])]
+        except Exception:
+            errs = [raw[:500]]
+        raise ApiError(f"{method} {path} → {e.code}\n  " + "\n  ".join(errs))
+
+
+def get(path, **params):
+    return call("GET", path, params=params or None)
+
+
+def rel(type_, id_):
+    return {"data": {"type": type_, "id": id_}}
+
+
+def step(name):
+    print(f"\n== {name}", flush=True)
+
+
+problems = []
+
+
+def soft(name, fn):
+    """Run one part; on an API error, report it and carry on with the rest."""
+    step(name)
+    try:
+        fn()
+    except ApiError as e:
+        print("  ! " + str(e))
+        problems.append(name)
+
+
+# ---------- the app ----------
+step("App")
+apps = get("/v1/apps", **{"filter[bundleId]": META["bundleId"]})["data"]
+if not apps:
+    sys.exit(f"No app with bundle ID {META['bundleId']} in App Store Connect")
+app = apps[0]
+APP = app["id"]
+print(f"  {app['attributes']['name']} ({APP}), primary language {app['attributes'].get('primaryLocale')}")
+
+
+def content_rights():
+    call("PATCH", f"/v1/apps/{APP}", {"data": {"type": "apps", "id": APP,
+         "attributes": {"contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"}}})
+    print("  does not use third-party content")
+
+
+soft("Content rights", content_rights)
+
+# ---------- app info: categories, names, age rating ----------
+infos = get(f"/v1/apps/{APP}/appInfos")["data"]
+live_states = {"READY_FOR_DISTRIBUTION", "READY_FOR_SALE", "REPLACED_WITH_NEW_INFO"}
+info = next((i for i in infos if (i["attributes"].get("state") or i["attributes"].get("appStoreState")) not in live_states), infos[0])
+INFO = info["id"]
+
+
+def categories():
+    call("PATCH", f"/v1/appInfos/{INFO}", {"data": {"type": "appInfos", "id": INFO, "relationships": {
+        "primaryCategory": rel("appCategories", META["primaryCategory"]),
+        "secondaryCategory": rel("appCategories", META["secondaryCategory"])}}})
+    print(f"  {META['primaryCategory']} / {META['secondaryCategory']}")
+
+
+def info_localizations():
+    have = {l["attributes"]["locale"]: l["id"] for l in get(f"/v1/appInfos/{INFO}/appInfoLocalizations")["data"]}
+    for loc, t in META["localizations"].items():
+        attrs = {"name": t["name"], "subtitle": t["subtitle"], "privacyPolicyUrl": META["privacyPolicyUrl"]}
+        if loc in have:
+            call("PATCH", f"/v1/appInfoLocalizations/{have[loc]}",
+                 {"data": {"type": "appInfoLocalizations", "id": have[loc], "attributes": attrs}})
+        else:
+            call("POST", "/v1/appInfoLocalizations", {"data": {"type": "appInfoLocalizations",
+                 "attributes": {"locale": loc, **attrs}, "relationships": {"appInfo": rel("appInfos", INFO)}}})
+        print(f"  {loc}: {t['name']} — {t['subtitle']}")
+
+
+def age_rating():
+    decl = get(f"/v1/appInfos/{INFO}/ageRatingDeclaration")["data"]
+    cur = decl["attributes"]
+    # only the questions this API version has; members chat with each other in their rooms
+    yes = {"messagingAndChat", "userGeneratedContent"}
+    attrs = {}
+    for k, v in cur.items():
+        if k in yes:
+            attrs[k] = True
+        elif isinstance(v, bool) or k in ("unrestrictedWebAccess", "gambling", "lootBox", "advertising", "ageAssurance",
+                                          "parentalControls", "healthOrWellnessTopics", "seventeenPlus"):
+            attrs[k] = False
+        elif isinstance(v, str) or v is None:
+            if k in ("kidsAgeBand", "ageRatingOverride", "koreaAgeRatingOverride", "ageRatingOverrideV2",
+                     "developerAgeRatingInfoUrl"):
+                continue
+            attrs[k] = "NONE"
+    call("PATCH", f"/v1/ageRatingDeclarations/{decl['id']}",
+         {"data": {"type": "ageRatingDeclarations", "id": decl["id"], "attributes": attrs}})
+    print("  no violence, sexual content, drugs, gambling or horror; messaging and user content: yes")
+
+
+soft("Categories", categories)
+soft("Name, subtitle and privacy policy per language", info_localizations)
+soft("Age rating", age_rating)
+
+
+# ---------- price and availability ----------
+def price():
+    sched = call("GET", f"/v1/apps/{APP}/appPriceSchedule", ok=(200, 404))
+    if sched.get("data"):
+        base = call("GET", f"/v1/appPriceSchedules/{sched['data']['id']}/manualPrices", ok=(200, 404))
+        if base.get("data"):
+            print("  a price is already set (left as it is)")
+            return
+    pts = get(f"/v1/apps/{APP}/appPricePoints", **{"filter[territory]": "USA", "limit": "200"})["data"]
+    free = next(p for p in pts if float(p["attributes"]["customerPrice"]) == 0)
+    call("POST", "/v1/appPriceSchedules", {
+        "data": {"type": "appPriceSchedules", "relationships": {
+            "app": rel("apps", APP), "baseTerritory": rel("territories", "USA"),
+            "manualPrices": {"data": [{"type": "appPrices", "id": "${free}"}]}}},
+        "included": [{"type": "appPrices", "id": "${free}", "attributes": {"startDate": None},
+                      "relationships": {"appPricePoint": rel("appPricePoints", free["id"])}}]})
+    print("  free")
+
+
+def availability():
+    have = call("GET", f"/v1/apps/{APP}/appAvailabilityV2", ok=(200, 404))
+    if have.get("data"):
+        print("  already set (left as it is)")
+        return
+    terr, url = [], f"{API}/v1/territories?limit=200"
+    while url:
+        page = call("GET", url)
+        terr += [t["id"] for t in page["data"]]
+        url = page.get("links", {}).get("next")
+    call("POST", "/v2/appAvailabilities", {
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True},
+                 "relationships": {"app": rel("apps", APP), "territoryAvailabilities": {
+                     "data": [{"type": "territoryAvailabilities", "id": "${" + t + "}"} for t in terr]}}},
+        "included": [{"type": "territoryAvailabilities", "id": "${" + t + "}", "attributes": {"available": True},
+                      "relationships": {"territory": rel("territories", t)}} for t in terr]})
+    print(f"  all {len(terr)} countries and regions, and new ones as they come")
+
+
+soft("Price", price)
+soft("Availability", availability)
+
+# ---------- version 1.0 ----------
+step("Version")
+vers = get(f"/v1/apps/{APP}/appStoreVersions", **{"filter[platform]": "IOS"})["data"]
+editable = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+ver = next((v for v in vers if (v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState")) in editable
+            or v["attributes"].get("appStoreState") in editable), None)
+if not ver:
+    ver = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions",
+               "attributes": {"platform": "IOS", "versionString": META["version"]},
+               "relationships": {"app": rel("apps", APP)}}})["data"]
+VER = ver["id"]
+print(f"  {ver['attributes']['versionString']} ({ver['attributes'].get('appVersionState') or ver['attributes'].get('appStoreState')})")
+call("PATCH", f"/v1/appStoreVersions/{VER}", {"data": {"type": "appStoreVersions", "id": VER, "attributes": {
+    "copyright": META["copyright"], "releaseType": "MANUAL"}}})
+print(f"  © {META['copyright']}; released by hand after approval")
+
+
+def version_localizations():
+    have = {l["attributes"]["locale"]: l["id"] for l in get(f"/v1/appStoreVersions/{VER}/appStoreVersionLocalizations")["data"]}
+    for loc, t in META["localizations"].items():
+        attrs = {"description": t["description"], "keywords": t["keywords"], "promotionalText": t["promotionalText"],
+                 "supportUrl": META["supportUrl"], "marketingUrl": META["marketingUrl"]}
+        if loc in have:
+            call("PATCH", f"/v1/appStoreVersionLocalizations/{have[loc]}",
+                 {"data": {"type": "appStoreVersionLocalizations", "id": have[loc], "attributes": attrs}})
+        else:
+            have[loc] = call("POST", "/v1/appStoreVersionLocalizations", {"data": {"type": "appStoreVersionLocalizations",
+                             "attributes": {"locale": loc, **attrs},
+                             "relationships": {"appStoreVersion": rel("appStoreVersions", VER)}}})["data"]["id"]
+        print(f"  {loc}: description, keywords, promotional text, support and marketing URLs")
+    return have
+
+
+def screenshots(locs):
+    for loc, folder in META["screenshots"].items():
+        files = sorted((ROOT / folder).glob("*.png"))
+        sets = get(f"/v1/appStoreVersionLocalizations/{locs[loc]}/appScreenshotSets")["data"]
+        sset = next((s for s in sets if s["attributes"]["screenshotDisplayType"] == "APP_IPHONE_67"), None)
+        if not sset:
+            sset = call("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets",
+                        "attributes": {"screenshotDisplayType": "APP_IPHONE_67"},
+                        "relationships": {"appStoreVersionLocalization": rel("appStoreVersionLocalizations", locs[loc])}}})["data"]
+        for old in get(f"/v1/appScreenshotSets/{sset['id']}/appScreenshots")["data"]:
+            call("DELETE", f"/v1/appScreenshots/{old['id']}")
+        for f in files:
+            blob = f.read_bytes()
+            shot = call("POST", "/v1/appScreenshots", {"data": {"type": "appScreenshots",
+                        "attributes": {"fileName": f.name, "fileSize": len(blob)},
+                        "relationships": {"appScreenshotSet": rel("appScreenshotSets", sset["id"])}}})["data"]
+            for op in shot["attributes"]["uploadOperations"]:
+                part = blob[op["offset"]:op["offset"] + op["length"]]
+                req = urllib.request.Request(op["url"], data=part, method=op["method"],
+                                             headers={h["name"]: h["value"] for h in op.get("requestHeaders", [])})
+                urllib.request.urlopen(req, timeout=120).read()
+            call("PATCH", f"/v1/appScreenshots/{shot['id']}", {"data": {"type": "appScreenshots", "id": shot["id"],
+                 "attributes": {"uploaded": True, "sourceFileChecksum": hashlib.md5(blob).hexdigest()}}})
+        print(f"  {loc}: {len(files)} screenshots (6.9\")")
+
+
+def review_detail():
+    d = META["review"]
+    attrs = {k: d[k] for k in ("contactFirstName", "contactLastName", "contactEmail", "demoAccountName",
+                               "demoAccountRequired", "notes")}
+    cur = call("GET", f"/v1/appStoreVersions/{VER}/appStoreReviewDetail", ok=(200, 404))
+    if cur.get("data"):
+        call("PATCH", f"/v1/appStoreReviewDetails/{cur['data']['id']}",
+             {"data": {"type": "appStoreReviewDetails", "id": cur["data"]["id"], "attributes": attrs}})
+        a = cur["data"]["attributes"]
+        missing = [n for n, k in (("phone", "contactPhone"), ("demo password", "demoAccountPassword")) if not a.get(k)]
+    else:
+        call("POST", "/v1/appStoreReviewDetails", {"data": {"type": "appStoreReviewDetails", "attributes": attrs,
+             "relationships": {"appStoreVersion": rel("appStoreVersions", VER)}}})
+        missing = ["phone", "demo password"]
+    print(f"  contact {d['contactFirstName']} {d['contactLastName']}, demo account {d['demoAccountName']}, notes")
+    if missing:
+        print("  still to fill in App Store Connect: " + ", ".join(missing))
+
+
+def build():
+    params = {"filter[app]": APP, "filter[processingState]": "VALID", "sort": "-uploadedDate", "limit": "20",
+              "filter[preReleaseVersion.version]": META["version"]}
+    blds = get("/v1/builds", **params)["data"]
+    pick = next((b for b in blds if not WANT_BUILD or b["attributes"]["version"] == WANT_BUILD), None)
+    if not pick:
+        raise ApiError(f"no processed build {WANT_BUILD or ''} yet (Apple may still be processing it)")
+    call("PATCH", f"/v1/appStoreVersions/{VER}/relationships/build", {"data": {"type": "builds", "id": pick["id"]}})
+    print(f"  build {pick['attributes']['version']}")
+
+
+locs = {}
+
+
+def _vl():
+    locs.update(version_localizations())
+
+
+soft("Texts per language", _vl)
+if locs:
+    soft("Screenshots", lambda: screenshots(locs))
+soft("Review information", review_detail)
+soft("Build", build)
+
+# ---------- submit ----------
+if SUBMIT:
+    def submit():
+        sub = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
+                   "attributes": {"platform": "IOS"}, "relationships": {"app": rel("apps", APP)}}})["data"]
+        call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+            "reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", VER)}}})
+        call("PATCH", f"/v1/reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"],
+             "attributes": {"submitted": True}}})
+        print("  submitted for review")
+    soft("Submit for review", submit)
+
+print("\nDone." + (f" Parts that failed: {', '.join(problems)}" if problems else " Everything was set."))
+sys.exit(1 if problems else 0)

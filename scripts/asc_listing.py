@@ -54,7 +54,12 @@ def call(method, path, body=None, params=None, ok=(200, 201, 204)):
         if e.code in ok:
             return json.loads(raw) if raw else {}
         try:
-            errs = [f"{x.get('code')}: {x.get('title')} — {x.get('detail')}" for x in json.loads(raw).get("errors", [])]
+            errs = []
+            for x in json.loads(raw).get("errors", []):
+                errs.append(f"{x.get('code')}: {x.get('title')} — {x.get('detail')}")
+                for where, lst in (x.get("meta", {}).get("associatedErrors") or {}).items():
+                    for y in lst:
+                        errs.append(f"    {where.rsplit('/', 1)[-1]}: {y.get('code')} — {y.get('detail') or y.get('title')}")
         except Exception:
             errs = [raw[:500]]
         raise ApiError(f"{method} {path} → {e.code}\n  " + "\n  ".join(errs))
@@ -139,6 +144,8 @@ def age_rating():
     for k, v in cur.items():
         if "Override" in k or k.startswith(("grac", "korea")):
             continue  # country-specific ratings set by hand, if ever
+        if v is not None:
+            continue  # already answered (here or in App Store Connect): leave it
         if k in yes:
             attrs[k] = True
         elif isinstance(v, bool) or k in ("unrestrictedWebAccess", "gambling", "lootBox", "advertising", "ageAssurance",
@@ -149,6 +156,9 @@ def age_rating():
                      "developerAgeRatingInfoUrl"):
                 continue
             attrs[k] = "NONE"
+    if not attrs:
+        print("  all questions already answered (left as they are)")
+        return
     for _ in range(3):  # a question we guessed as text but Apple wants as yes/no: retry it as "no"
         try:
             call("PATCH", f"/v1/ageRatingDeclarations/{decl['id']}",
@@ -188,9 +198,23 @@ def price():
 
 
 def availability():
+    # everywhere except China mainland, which needs a security assessment and an AIGC filing first
+    skip = {"CHN"}
     have = call("GET", f"/v1/apps/{APP}/appAvailabilityV2", ok=(200, 404))
     if have.get("data"):
-        print("  already set (left as it is)")
+        ta, url = [], f"{API}/v2/appAvailabilities/{have['data']['id']}/territoryAvailabilities?limit=200&include=territory"
+        while url:
+            page = call("GET", url)
+            ta += page["data"]
+            url = page.get("links", {}).get("next")
+        off = 0
+        for t in ta:
+            tid = t["relationships"]["territory"]["data"]["id"]
+            if tid in skip and t["attributes"].get("available"):
+                call("PATCH", f"/v1/territoryAvailabilities/{t['id']}",
+                     {"data": {"type": "territoryAvailabilities", "id": t["id"], "attributes": {"available": False}}})
+                off += 1
+        print(f"  already set; {'took China mainland out' if off else 'China mainland is out'}")
         return
     terr, url = [], f"{API}/v1/territories?limit=200"
     while url:
@@ -198,12 +222,12 @@ def availability():
         terr += [t["id"] for t in page["data"]]
         url = page.get("links", {}).get("next")
     call("POST", "/v2/appAvailabilities", {
-        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True},
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": False},
                  "relationships": {"app": rel("apps", APP), "territoryAvailabilities": {
                      "data": [{"type": "territoryAvailabilities", "id": "${" + t + "}"} for t in terr]}}},
-        "included": [{"type": "territoryAvailabilities", "id": "${" + t + "}", "attributes": {"available": True},
+        "included": [{"type": "territoryAvailabilities", "id": "${" + t + "}", "attributes": {"available": t not in skip},
                       "relationships": {"territory": rel("territories", t)}} for t in terr]})
-    print(f"  all {len(terr)} countries and regions, and new ones as they come")
+    print(f"  {len(terr) - len(skip)} countries and regions (not China mainland)")
 
 
 soft("Price", price)
@@ -216,6 +240,15 @@ editable = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADAT
 ver = next((v for v in vers if (v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState")) in editable
             or v["attributes"].get("appStoreState") in editable), None)
 if not ver:
+    for v in vers:
+        a = v["attributes"]
+        print(f"  version {a['versionString']}: {a.get('appVersionState') or a.get('appStoreState')}")
+    for sb in get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"})["data"]:
+        print(f"  review submission {sb['id'][:8]}: {sb['attributes'].get('state')} "
+              f"(submitted {sb['attributes'].get('submittedDate')})")
+    if vers:
+        print("\nNo version can be edited now (it is in review or live): nothing changed.")
+        sys.exit(0)
     ver = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions",
                "attributes": {"platform": "IOS", "versionString": META["version"]},
                "relationships": {"app": rel("apps", APP)}}})["data"]
@@ -251,7 +284,11 @@ def screenshots(locs):
             sset = call("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets",
                         "attributes": {"screenshotDisplayType": "APP_IPHONE_67"},
                         "relationships": {"appStoreVersionLocalization": rel("appStoreVersionLocalizations", locs[loc])}}})["data"]
-        for old in get(f"/v1/appScreenshotSets/{sset['id']}/appScreenshots")["data"]:
+        olds = get(f"/v1/appScreenshotSets/{sset['id']}/appScreenshots")["data"]
+        if [o["attributes"].get("sourceFileChecksum") for o in olds] == [hashlib.md5(f.read_bytes()).hexdigest() for f in files]:
+            print(f"  {loc}: {len(files)} screenshots, unchanged")
+            continue
+        for old in olds:
             call("DELETE", f"/v1/appScreenshots/{old['id']}")
         for f in files:
             blob = f.read_bytes()
@@ -322,11 +359,31 @@ soft("Build", build)
 
 # ---------- submit ----------
 if SUBMIT:
+    def shots_ready():
+        for _ in range(40):
+            busy = 0
+            for l in get(f"/v1/appStoreVersions/{VER}/appStoreVersionLocalizations")["data"]:
+                for st in get(f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets")["data"]:
+                    for sh in get(f"/v1/appScreenshotSets/{st['id']}/appScreenshots")["data"]:
+                        state = (sh["attributes"].get("assetDeliveryState") or {}).get("state")
+                        if state != "COMPLETE":
+                            busy += 1
+            if not busy:
+                return
+            print(f"  {busy} screenshots still processing…", flush=True)
+            time.sleep(15)
+
     def submit():
-        sub = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
+        shots_ready()
+        # reuse a draft submission left by an earlier run
+        drafts = get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS",
+                                                  "filter[state]": "READY_FOR_REVIEW"})["data"]
+        sub = drafts[0] if drafts else call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
                    "attributes": {"platform": "IOS"}, "relationships": {"app": rel("apps", APP)}}})["data"]
-        call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
-            "reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", VER)}}})
+        items = get(f"/v1/reviewSubmissions/{sub['id']}/items")["data"]
+        if not items:
+            call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+                "reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", VER)}}})
         call("PATCH", f"/v1/reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"],
              "attributes": {"submitted": True}}})
         print("  submitted for review")

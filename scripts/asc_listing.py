@@ -198,9 +198,23 @@ def price():
 
 
 def availability():
+    # everywhere except China mainland, which needs a security assessment and an AIGC filing first
+    skip = {"CHN"}
     have = call("GET", f"/v1/apps/{APP}/appAvailabilityV2", ok=(200, 404))
     if have.get("data"):
-        print("  already set (left as it is)")
+        ta, url = [], f"{API}/v2/appAvailabilities/{have['data']['id']}/territoryAvailabilities?limit=200&include=territory"
+        while url:
+            page = call("GET", url)
+            ta += page["data"]
+            url = page.get("links", {}).get("next")
+        off = 0
+        for t in ta:
+            tid = t["relationships"]["territory"]["data"]["id"]
+            if tid in skip and t["attributes"].get("available"):
+                call("PATCH", f"/v1/territoryAvailabilities/{t['id']}",
+                     {"data": {"type": "territoryAvailabilities", "id": t["id"], "attributes": {"available": False}}})
+                off += 1
+        print(f"  already set; {'took China mainland out' if off else 'China mainland is out'}")
         return
     terr, url = [], f"{API}/v1/territories?limit=200"
     while url:
@@ -208,12 +222,12 @@ def availability():
         terr += [t["id"] for t in page["data"]]
         url = page.get("links", {}).get("next")
     call("POST", "/v2/appAvailabilities", {
-        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": True},
+        "data": {"type": "appAvailabilities", "attributes": {"availableInNewTerritories": False},
                  "relationships": {"app": rel("apps", APP), "territoryAvailabilities": {
                      "data": [{"type": "territoryAvailabilities", "id": "${" + t + "}"} for t in terr]}}},
-        "included": [{"type": "territoryAvailabilities", "id": "${" + t + "}", "attributes": {"available": True},
+        "included": [{"type": "territoryAvailabilities", "id": "${" + t + "}", "attributes": {"available": t not in skip},
                       "relationships": {"territory": rel("territories", t)}} for t in terr]})
-    print(f"  all {len(terr)} countries and regions, and new ones as they come")
+    print(f"  {len(terr) - len(skip)} countries and regions (not China mainland)")
 
 
 soft("Price", price)
@@ -261,7 +275,11 @@ def screenshots(locs):
             sset = call("POST", "/v1/appScreenshotSets", {"data": {"type": "appScreenshotSets",
                         "attributes": {"screenshotDisplayType": "APP_IPHONE_67"},
                         "relationships": {"appStoreVersionLocalization": rel("appStoreVersionLocalizations", locs[loc])}}})["data"]
-        for old in get(f"/v1/appScreenshotSets/{sset['id']}/appScreenshots")["data"]:
+        olds = get(f"/v1/appScreenshotSets/{sset['id']}/appScreenshots")["data"]
+        if [o["attributes"].get("sourceFileChecksum") for o in olds] == [hashlib.md5(f.read_bytes()).hexdigest() for f in files]:
+            print(f"  {loc}: {len(files)} screenshots, unchanged")
+            continue
+        for old in olds:
             call("DELETE", f"/v1/appScreenshots/{old['id']}")
         for f in files:
             blob = f.read_bytes()
@@ -332,7 +350,22 @@ soft("Build", build)
 
 # ---------- submit ----------
 if SUBMIT:
+    def shots_ready():
+        for _ in range(40):
+            busy = 0
+            for l in get(f"/v1/appStoreVersions/{VER}/appStoreVersionLocalizations")["data"]:
+                for st in get(f"/v1/appStoreVersionLocalizations/{l['id']}/appScreenshotSets")["data"]:
+                    for sh in get(f"/v1/appScreenshotSets/{st['id']}/appScreenshots")["data"]:
+                        state = (sh["attributes"].get("assetDeliveryState") or {}).get("state")
+                        if state != "COMPLETE":
+                            busy += 1
+            if not busy:
+                return
+            print(f"  {busy} screenshots still processing…", flush=True)
+            time.sleep(15)
+
     def submit():
+        shots_ready()
         # reuse a draft submission left by an earlier run
         drafts = get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS",
                                                   "filter[state]": "READY_FOR_REVIEW"})["data"]

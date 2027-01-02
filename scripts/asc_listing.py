@@ -54,7 +54,12 @@ def call(method, path, body=None, params=None, ok=(200, 201, 204)):
         if e.code in ok:
             return json.loads(raw) if raw else {}
         try:
-            errs = [f"{x.get('code')}: {x.get('title')} — {x.get('detail')}" for x in json.loads(raw).get("errors", [])]
+            errs = []
+            for x in json.loads(raw).get("errors", []):
+                errs.append(f"{x.get('code')}: {x.get('title')} — {x.get('detail')}")
+                for where, lst in (x.get("meta", {}).get("associatedErrors") or {}).items():
+                    for y in lst:
+                        errs.append(f"    {where.rsplit('/', 1)[-1]}: {y.get('code')} — {y.get('detail') or y.get('title')}")
         except Exception:
             errs = [raw[:500]]
         raise ApiError(f"{method} {path} → {e.code}\n  " + "\n  ".join(errs))
@@ -323,10 +328,15 @@ soft("Build", build)
 # ---------- submit ----------
 if SUBMIT:
     def submit():
-        sub = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
+        # reuse a draft submission left by an earlier run
+        drafts = get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS",
+                                                  "filter[state]": "READY_FOR_REVIEW"})["data"]
+        sub = drafts[0] if drafts else call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
                    "attributes": {"platform": "IOS"}, "relationships": {"app": rel("apps", APP)}}})["data"]
-        call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
-            "reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", VER)}}})
+        items = get(f"/v1/reviewSubmissions/{sub['id']}/items")["data"]
+        if not items:
+            call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
+                "reviewSubmission": rel("reviewSubmissions", sub["id"]), "appStoreVersion": rel("appStoreVersions", VER)}}})
         call("PATCH", f"/v1/reviewSubmissions/{sub['id']}", {"data": {"type": "reviewSubmissions", "id": sub["id"],
              "attributes": {"submitted": True}}})
         print("  submitted for review")

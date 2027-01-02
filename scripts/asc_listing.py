@@ -137,6 +137,8 @@ def age_rating():
     yes = {"messagingAndChat", "userGeneratedContent"}
     attrs = {}
     for k, v in cur.items():
+        if "Override" in k or k.startswith(("grac", "korea")):
+            continue  # country-specific ratings set by hand, if ever
         if k in yes:
             attrs[k] = True
         elif isinstance(v, bool) or k in ("unrestrictedWebAccess", "gambling", "lootBox", "advertising", "ageAssurance",

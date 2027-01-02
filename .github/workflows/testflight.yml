@@ -74,38 +74,73 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/keys/asc.p8"
-      - name: Archive
+      - name: Archive (ad-hoc signed)
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
-          KID: ${{ secrets.ASC_KEY_ID }}
-          ISS: ${{ secrets.ASC_ISSUER_ID }}
         run: |
+          # Automatic signing would archive with Apple Development, which needs a registered device.
+          # So archive with an ad-hoc signature (it keeps the entitlements) and let the export re-sign it
+          # with Apple Distribution through the API key.
           # build number = run number, so every upload is newer than the last one
+          set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" \
-            DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            archive
-      - name: Upload to TestFlight
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= DEVELOPMENT_TEAM= \
+            SHARED_KEYCHAIN_GROUP="$TEAM.com.swapecito.app.shared" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive | tail -n 60
+          # the ad-hoc signature carries the entitlements (the shared keychain group) into the export
+          for b in App.app App.app/PlugIns/SwapecitoWidget.appex; do
+            codesign -d --entitlements - --xml "$RUNNER_TEMP/App.xcarchive/Products/Applications/$b" 2>/dev/null | grep -q "$TEAM.com.swapecito.app.shared" \
+              || { echo "::error::archived $b has no shared keychain group"; exit 1; }
+          done
+      - name: Sign with Apple Distribution and check the keychain group
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}
           KID: ${{ secrets.ASC_KEY_ID }}
           ISS: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          opts() { cat <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>$1</string>
             <key>teamID</key><string>$TEAM</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
+          }
+          opts export > "$RUNNER_TEMP/ExportLocal.plist"
+          opts upload > "$RUNNER_TEMP/ExportUpload.plist"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportLocal.plist" -exportPath "$RUNNER_TEMP/ipa" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
+          cd "$RUNNER_TEMP/ipa" && unzip -q -o *.ipa
+          for b in Payload/App.app Payload/App.app/PlugIns/SwapecitoWidget.appex; do
+            echo "== $b"; codesign -dvv "$b" 2>&1 | grep -E "Authority=|TeamIdentifier" | head -3
+            codesign -d --entitlements - --xml "$b" > ent.plist 2>/dev/null; plutil -p ent.plist
+            grep -q "$TEAM.com.swapecito.app.shared" ent.plist || { echo "::error::$b is missing the keychain group $TEAM.com.swapecito.app.shared"; exit 1; }
+          done
+      - name: Show Xcode's distribution logs (only when signing fails)
+        if: failure()
+        run: |
+          for d in $(find "${TMPDIR:-/tmp}" /var/folders -name '*.xcdistributionlogs' -maxdepth 6 2>/dev/null); do
+            echo "=== $d"; ls "$d"
+            for f in "$d"/IDEDistribution*.log; do
+              echo "--- $f"; grep -iE "error|fail|denied|forbidden|status|entitlement|capabilit|group|http|response" "$f" | grep -viE "password|token|authorization:" | tail -n 80
+            done
+          done
+      - name: Upload to TestFlight
+        env:
+          KID: ${{ secrets.ASC_KEY_ID }}
+          ISS: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportUpload.plist" -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS"
           echo "### Uploaded build ${{ github.run_number }} (${{ inputs.env }}) to App Store Connect" >> "$GITHUB_STEP_SUMMARY"

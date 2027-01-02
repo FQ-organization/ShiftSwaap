@@ -1,6 +1,7 @@
 import Foundation
 import Capacitor
 import WidgetKit
+import Security
 
 /// Receives my week's shifts from the web app (index.html, wkSend) and keeps them where the widget can read them.
 @objc(WidgetBridgePlugin)
@@ -17,11 +18,11 @@ public class WidgetBridgePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("json must be a JSON string")
             return
         }
-        guard let store = UserDefaults(suiteName: SharedWeek.appGroup) else {
-            call.reject("App Group \(SharedWeek.appGroup) is not available")
+        let st = SharedWeek.save(data)
+        guard st == errSecSuccess else {
+            call.reject("Keychain error \(st)")
             return
         }
-        store.set(data, forKey: SharedWeek.key)
         WidgetCenter.shared.reloadAllTimelines()
         call.resolve()
     }

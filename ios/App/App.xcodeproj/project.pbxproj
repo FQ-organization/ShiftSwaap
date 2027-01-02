@@ -18,6 +18,7 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		6EF57F44BAD9900DEBDA1CE2 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 78E0DA0FECEEDCD160055BD6 /* Foundation.framework */; };
+		6F175DAE0E99DC4E66BF867C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 71B78DA62956B96D5B35F886 /* PrivacyInfo.xcprivacy */; };
 		8F6819FAC3BBF130D58C97D8 /* SwapecitoWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6A476F39C2C015DFE19BF6EB /* SwapecitoWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		92D976CF1F7B281513B7F393 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F9D56EFCFEEBE3DFE9ACDF05 /* WidgetKit.framework */; };
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
@@ -65,6 +66,7 @@
 		5F2849A83C876A1E6FFBE3CF /* SwapecitoWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = SwapecitoWidget.entitlements; sourceTree = "<group>"; };
 		6A476F39C2C015DFE19BF6EB /* SwapecitoWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SwapecitoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6EB6DCBD3C4EB96BF992E06F /* SharedWeek.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedWeek.swift; sourceTree = "<group>"; };
+		71B78DA62956B96D5B35F886 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		78E0DA0FECEEDCD160055BD6 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
@@ -138,6 +140,7 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 				46CE0E3EF28719ED4AA49FA1 /* WidgetBridge.swift */,
 				48E3E576F4483E506CDA2B9F /* App.entitlements */,
+				71B78DA62956B96D5B35F886 /* PrivacyInfo.xcprivacy */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -255,6 +258,7 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				6F175DAE0E99DC4E66BF867C /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

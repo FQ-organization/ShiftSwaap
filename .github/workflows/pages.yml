@@ -42,7 +42,7 @@ jobs:
       - name: Build site
         run: |
           mkdir _site
-          cp index.html manifest.webmanifest manifest-dev.webmanifest sw.js _site/
+          cp index.html manifest.webmanifest manifest-dev.webmanifest sw.js privacy.html support.html _site/
           cp -r icons _site/icons
           cp -r vendor _site/vendor
           touch _site/.nojekyll

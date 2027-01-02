@@ -68,5 +68,7 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>SharedKeychainGroup</key>
+	<string>$(SHARED_KEYCHAIN_GROUP)</string>
 </dict>
 </plist>

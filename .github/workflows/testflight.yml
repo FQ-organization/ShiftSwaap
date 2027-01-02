@@ -74,17 +74,24 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/keys/asc.p8"
-      - name: Archive (unsigned)
+      - name: Archive (ad-hoc signed)
         run: |
           # Automatic signing would archive with Apple Development, which needs a registered device.
-          # So archive unsigned and let the export sign it with Apple Distribution through the API key.
+          # So archive with an ad-hoc signature (it keeps the entitlements) and let the export re-sign it
+          # with Apple Distribution through the API key.
           # build number = run number, so every upload is newer than the last one
           set -o pipefail
           xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            PROVISIONING_PROFILE_SPECIFIER= PROVISIONING_PROFILE= DEVELOPMENT_TEAM= \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             archive | tail -n 60
+          # the ad-hoc signature carries the entitlements (the App Group) into the export
+          for b in App.app App.app/PlugIns/SwapecitoWidget.appex; do
+            codesign -d --entitlements - --xml "$RUNNER_TEMP/App.xcarchive/Products/Applications/$b" 2>/dev/null | grep -q group.com.swapecito.app \
+              || { echo "::error::archived $b has no App Group entitlement"; exit 1; }
+          done
       - name: Sign with Apple Distribution and check the App Group
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}

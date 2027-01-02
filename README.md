@@ -65,7 +65,7 @@ Members leave a room in **Settings → Leave room**, once they've given their up
 
 ## On phones
 
-- My calendar shows coloured dots per day on narrow screens (a square for a shift, a dot per event); tapping a day lists it under the month, and with no day chosen the list shows what's coming up. Swipe left or right on a month to change it (in My calendar and in a room's calendar).
+- My calendar shows coloured dots per day on narrow screens (a square for a shift, a dot per event); tapping a day lists it under the month, and with no day chosen the list shows what's coming up. Swipe left or right on a month to change it (in My calendar and in a room's calendar). Elsewhere on Calendar, Rooms, Alerts and Profile, a sideways swipe moves to the next or previous tab: the page follows the finger and the tab bar's highlight slides along.
 - A round **+** button sits in reach of the thumb: a new event in My calendar, the Schedule tab in a room.
 - Sheets open over a dimmed backdrop; tap the backdrop or drag the sheet down by its top to close it.
 - The phone's **Back** button (and the back gesture) steps back inside the app: it closes a sheet or the reaction picker, then goes up a screen, then from Rooms to My calendar. Only from My calendar does it leave the app.
@@ -100,7 +100,7 @@ A request shows the swap as a picture: each shift is a small calendar page (week
 - **Rooms:** each room shows your next days as small calendar pages; one + creates or joins a room.
 - **Profile:** a header card and rows that open in place (my information, reminders, language, password).
 - **First run:** three short screens (calendar, rooms, swaps) with Skip; seen once per device.
-- **Dark mode** follows the phone. A swap that goes through animates the two pages trading places; screens fade in; loading shows skeleton cards.
+- **Dark mode** follows the phone. A swap that goes through animates the two pages trading places; screens fade in, tabs slide in from their side (only a fade with Reduce Motion); loading shows skeleton cards.
 
 ## Small things that save mistakes
 

@@ -122,6 +122,15 @@ jobs:
             codesign -d --entitlements - --xml "$b" > ent.plist 2>/dev/null; plutil -p ent.plist
             grep -q "group.com.swapecito.app" ent.plist || { echo "::error::$b is missing the App Group group.com.swapecito.app"; exit 1; }
           done
+      - name: Show Xcode's distribution logs (only when signing fails)
+        if: failure()
+        run: |
+          for d in $(find "${TMPDIR:-/tmp}" /var/folders -name '*.xcdistributionlogs' -maxdepth 6 2>/dev/null); do
+            echo "=== $d"; ls "$d"
+            for f in "$d"/IDEDistribution*.log; do
+              echo "--- $f"; grep -iE "error|fail|denied|forbidden|status|entitlement|capabilit|group|http|response" "$f" | grep -viE "password|token|authorization:" | tail -n 80
+            done
+          done
       - name: Upload to TestFlight
         env:
           KID: ${{ secrets.ASC_KEY_ID }}

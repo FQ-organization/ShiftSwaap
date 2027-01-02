@@ -78,8 +78,8 @@ Preenche:
 
 ```
 Swapecito lets shift-working teams (hospitals, restaurants, fire stations) run their rota and swap shifts.
-Rooms are private and invite-only; the demo account is the admin of the room "Demo", which already has shifts
-and an open swap request.
+Rooms are private and invite-only; the demo account is the admin of the room "Demo Team", which already has shifts
+and an open swap request with an offer from Ana to accept (Demo Team → Feed).
 
 What to try:
 - Calendar: your shifts from every room, with month, week and agenda views.

@@ -1,0 +1,46 @@
+name: App Store · listing
+
+# Fills in the App Store listing (texts, screenshots, categories, age rating, price, review info, build) from
+# appstore/metadata.json through the App Store Connect API, with the same secrets as "iOS · TestFlight".
+# Run by hand: Actions → "App Store · listing" → Run workflow. Tick "submit" to also send version 1.0 to review
+# (App Privacy, the demo password and a contact phone must be filled in App Store Connect first).
+
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        description: Submit for review
+        type: boolean
+        default: false
+      build:
+        description: Build number to attach (empty = newest processed)
+        type: string
+        default: ''
+  push:
+    branches: [claude/ecstatic-ptolemy-v07vor]
+    paths: [scripts/asc_listing.py, appstore/**, .github/workflows/appstore.yml]
+
+concurrency:
+  group: appstore-listing
+  cancel-in-progress: false
+
+jobs:
+  listing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet 'pyjwt[crypto]==2.10.1'
+      - name: Fill in the listing
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          CONTACT_PHONE: ${{ secrets.ASC_CONTACT_PHONE }}
+          DEMO_PASSWORD: ${{ secrets.ASC_DEMO_PASSWORD }}
+          SUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.submit || 'false' }}
+          BUILD: ${{ inputs.build }}
+        run: python scripts/asc_listing.py

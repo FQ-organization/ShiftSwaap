@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 META = json.loads((ROOT / "appstore/metadata.json").read_text())
 SUBMIT = os.environ.get("SUBMIT", "false").lower() == "true"
 WANT_BUILD = os.environ.get("BUILD", "").strip()
+RESUBMIT = os.environ.get("RESUBMIT", "false").lower() == "true"
 
 _tok = {"t": None, "exp": 0}
 
@@ -233,10 +234,33 @@ def availability():
 soft("Price", price)
 soft("Availability", availability)
 
+# ---------- pull a version out of review to swap its build ----------
+if RESUBMIT:
+    step("Take the version out of review")
+    if not WANT_BUILD:
+        sys.exit("RESUBMIT needs BUILD: the build that replaces the one in review")
+    ready = get("/v1/builds", **{"filter[app]": APP, "filter[processingState]": "VALID",
+                                 "filter[version]": WANT_BUILD})["data"]
+    if not ready:
+        sys.exit(f"Build {WANT_BUILD} isn't processed yet: nothing was taken out of review. Try again in a few minutes.")
+    subs = get("/v1/reviewSubmissions", **{"filter[app]": APP, "filter[platform]": "IOS"})["data"]
+    for sb in subs:
+        if sb["attributes"].get("state") in ("WAITING_FOR_REVIEW", "IN_REVIEW", "UNRESOLVED_ISSUES"):
+            call("PATCH", f"/v1/reviewSubmissions/{sb['id']}", {"data": {"type": "reviewSubmissions", "id": sb["id"],
+                 "attributes": {"canceled": True}}})
+            print(f"  cancelled review submission {sb['id'][:8]} ({sb['attributes'].get('state')})")
+    for _ in range(40):  # Apple takes a moment to hand the version back
+        vs = get(f"/v1/apps/{APP}/appStoreVersions", **{"filter[platform]": "IOS"})["data"]
+        states = [(v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState")) for v in vs]
+        if any(x in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "READY_FOR_REVIEW") for x in states):
+            print(f"  version back to {states}")
+            break
+        time.sleep(10)
+
 # ---------- version 1.0 ----------
 step("Version")
 vers = get(f"/v1/apps/{APP}/appStoreVersions", **{"filter[platform]": "IOS"})["data"]
-editable = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
+editable = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "READY_FOR_REVIEW", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 ver = next((v for v in vers if (v["attributes"].get("appVersionState") or v["attributes"].get("appStoreState")) in editable
             or v["attributes"].get("appStoreState") in editable), None)
 if not ver:

@@ -12,6 +12,10 @@ on:
         description: Submit for review
         type: boolean
         default: false
+      resubmit:
+        description: Take the version out of review first, to swap its build (needs "build")
+        type: boolean
+        default: false
       build:
         description: Build number to attach (empty = newest processed)
         type: string
@@ -43,4 +47,5 @@ jobs:
           DEMO_PASSWORD: ${{ secrets.ASC_DEMO_PASSWORD }}
           SUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.submit || 'false' }}
           BUILD: ${{ inputs.build }}
+          RESUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.resubmit || 'false' }}
         run: python scripts/asc_listing.py

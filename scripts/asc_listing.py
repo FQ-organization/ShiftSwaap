@@ -10,7 +10,7 @@ With SUBMIT=true it also submits version 1.0 for review.
 Apple's API can't fill in App Privacy (the data questionnaire), and this script doesn't send the demo account's
 password or a contact phone: those are entered once in App Store Connect.
 """
-import hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import hashlib, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 import jwt  # PyJWT
@@ -147,8 +147,17 @@ def age_rating():
                      "developerAgeRatingInfoUrl"):
                 continue
             attrs[k] = "NONE"
-    call("PATCH", f"/v1/ageRatingDeclarations/{decl['id']}",
-         {"data": {"type": "ageRatingDeclarations", "id": decl["id"], "attributes": attrs}})
+    for _ in range(3):  # a question we guessed as text but Apple wants as yes/no: retry it as "no"
+        try:
+            call("PATCH", f"/v1/ageRatingDeclarations/{decl['id']}",
+                 {"data": {"type": "ageRatingDeclarations", "id": decl["id"], "attributes": attrs}})
+            break
+        except ApiError as e:
+            wrong = re.findall(r"attribute '(\w+)'. Expected a BOOLEAN", str(e))
+            if not wrong:
+                raise
+            for k in wrong:
+                attrs[k] = k in yes
     print("  no violence, sexual content, drugs, gambling or horror; messaging and user content: yes")
 
 
@@ -261,16 +270,25 @@ def review_detail():
     d = META["review"]
     attrs = {k: d[k] for k in ("contactFirstName", "contactLastName", "contactEmail", "demoAccountName",
                                "demoAccountRequired", "notes")}
+    # kept out of this public repo: repository secrets ASC_CONTACT_PHONE and ASC_DEMO_PASSWORD, when they are set
+    if os.environ.get("CONTACT_PHONE"):
+        attrs["contactPhone"] = os.environ["CONTACT_PHONE"].strip()
+    if os.environ.get("DEMO_PASSWORD"):
+        attrs["demoAccountPassword"] = os.environ["DEMO_PASSWORD"].strip()
     cur = call("GET", f"/v1/appStoreVersions/{VER}/appStoreReviewDetail", ok=(200, 404))
     if cur.get("data"):
         call("PATCH", f"/v1/appStoreReviewDetails/{cur['data']['id']}",
              {"data": {"type": "appStoreReviewDetails", "id": cur["data"]["id"], "attributes": attrs}})
         a = cur["data"]["attributes"]
-        missing = [n for n, k in (("phone", "contactPhone"), ("demo password", "demoAccountPassword")) if not a.get(k)]
+        missing = [n for n, k in (("phone", "contactPhone"), ("demo password", "demoAccountPassword"))
+                   if not a.get(k) and k not in attrs]
     else:
+        if "contactPhone" not in attrs:
+            raise ApiError("Apple needs a contact phone to create the review information: add the repository secret "
+                           "ASC_CONTACT_PHONE (+351 …) and ASC_DEMO_PASSWORD, then run again")
         call("POST", "/v1/appStoreReviewDetails", {"data": {"type": "appStoreReviewDetails", "attributes": attrs,
              "relationships": {"appStoreVersion": rel("appStoreVersions", VER)}}})
-        missing = ["phone", "demo password"]
+        missing = [] if "demoAccountPassword" in attrs else ["demo password"]
     print(f"  contact {d['contactFirstName']} {d['contactLastName']}, demo account {d['demoAccountName']}, notes")
     if missing:
         print("  still to fill in App Store Connect: " + ", ".join(missing))

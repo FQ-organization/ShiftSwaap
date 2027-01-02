@@ -39,6 +39,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          CONTACT_PHONE: ${{ secrets.ASC_CONTACT_PHONE }}
+          DEMO_PASSWORD: ${{ secrets.ASC_DEMO_PASSWORD }}
           SUBMIT: ${{ github.event_name == 'workflow_dispatch' && inputs.submit || 'false' }}
           BUILD: ${{ inputs.build }}
         run: python scripts/asc_listing.py

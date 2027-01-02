@@ -10,7 +10,8 @@
   "screenshots": {
     "pt-PT": "appstore/screenshots/pt",
     "en-GB": "appstore/screenshots/en",
-    "es-ES": "appstore/screenshots/es"
+    "es-ES": "appstore/screenshots/es",
+    "en-US": "appstore/screenshots/en"
   },
   "review": {
     "contactFirstName": "Francisco",
@@ -41,6 +42,13 @@
       "promotionalText": "Cambia, vende o cede turnos con tu equipo en pocos toques. Las reglas de la sala se comprueban solas y el widget muestra tu semana en la pantalla de inicio.",
       "keywords": "turnos,cuadrante,guardias,cambio,hospital,enfermería,médicos,urgencias,bomberos,restaurante,horario",
       "description": "Swapecito organiza el cuadrante de tu equipo y acaba con los cambios de turno por WhatsApp. Pensada para quien trabaja por turnos: hospitales, urgencias, restaurantes, bomberos, fábricas, tiendas.\n\nTU CALENDARIO\n• Tus turnos de todas las salas en un solo calendario: mes, semana o agenda.\n• Eventos personales en el mismo calendario, con aviso cuando chocan con un turno.\n• Widget \"Mi semana\" en la pantalla de inicio y en la pantalla bloqueada.\n\nCAMBIAR, VENDER O CEDER UN TURNO\n• Toca el turno y elige: cambiarlo, venderlo o cederlo.\n• Solo se avisa a los compañeros que de verdad pueden quedárselo.\n• Recibes las ofertas y eliges una. El cuadrante se actualiza solo.\n• Si la sala lo exige, un admin aprueba el cambio antes.\n\nREGLAS QUE SE COMPRUEBAN SOLAS\n• Quién tiene que estar en cada turno (por ejemplo, al menos un sénior).\n• Descanso mínimo entre turnos.\n• Máximo de turnos por semana o por mes.\nLa app no deja hacer un cambio que incumpla las reglas y explica por qué.\n\nPARA EL EQUIPO\n• Salas por equipo o servicio, con invitación por enlace.\n• Chat de la sala con respuestas y reacciones.\n• Etiquetas para describir a las personas (nivel, función, competencia).\n• Informes mensuales para los admins: turnos, horas, cambios y ventas, en CSV o PDF.\n• Cada sala tiene su zona horaria.\n\nEn español, portugués e inglés. Sin publicidad y sin seguimiento."
+    },
+    "en-US": {
+      "name": "Swapecito",
+      "subtitle": "Swap shifts without the chaos",
+      "promotionalText": "Swap, sell or give away shifts with your team in a few taps. Your room's rules are checked for you, and the widget shows your week on the Home Screen.",
+      "keywords": "shifts,rota,roster,swap,schedule,hospital,nurse,doctor,shift work,firefighter,restaurant,calendar",
+      "description": "Swapecito runs your team's rota and ends shift swaps by group chat. Made for people who work in shifts: hospitals, A&E, restaurants, fire stations, factories, shops.\n\nYOUR CALENDAR\n• Your shifts from every room in one calendar: month, week or agenda.\n• Personal events in the same calendar, flagged when they clash with a shift.\n• \"My week\" widget on the Home Screen and the Lock Screen.\n\nSWAP, SELL OR GIVE AWAY A SHIFT\n• Tap the shift and choose: swap it, sell it or give it away.\n• Only colleagues who can actually take it are notified.\n• You get the offers and pick one. The rota updates itself.\n• If the room requires it, an admin approves the swap first.\n\nRULES THAT CHECK THEMSELVES\n• Who must be on each shift (for example, at least one senior).\n• Minimum rest between shifts.\n• Maximum shifts per week or month.\nThe app won't allow a swap that breaks a rule, and says why.\n\nFOR THE TEAM\n• Rooms per team or department, joined by invite link.\n• Room chat with replies and reactions.\n• Tags to describe people (level, role, skill).\n• Monthly reports for admins: shifts, hours, swaps and sales, as CSV or PDF.\n• Each room has its own time zone.\n\nIn English, Spanish and Portuguese. No ads, no tracking."
     }
   }
 }
